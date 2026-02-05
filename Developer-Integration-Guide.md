@@ -1,31 +1,193 @@
-# Developer Integration Guide
+# External API Integration
 
-**Overview**
+This guide details the broadcast intents available for third-party applications to interface with Dynamic Island. All interactions are performed by sending standard Android Broadcasts to the specified actions.
 
-External applications can integrate with the Dynamic Island overlay by sending standard Android Broadcast Intents. This mechanism allows third-party developers to utilize the multitasking interface without modifying the core application code. The system listens for specific actions and extracts data from the intent extras to render the UI. All broadcasts must be sent to the specific action strings defined below.
+## Notification API
 
-**Notification API**
+The Notification API allows external apps to post temporary pop-ups with support for reply actions and custom buttons.
 
-Applications can trigger a notification overlay by broadcasting to `fr.julespvx.dynamicisland.NOTIFICATION_POST`. This intent requires a unique string identifier passed in the `key` extra to track updates. The visual content is defined by `title` and `message` strings. Developers may optionally include a `package_name` string and a `icon` Bitmap to customize the appearance.
+**Broadcast Action**
+`fr.julespvx.dynamicisland.NOTIFICATION_POST`
 
-Interactivity is managed through PendingIntents. The main tap action is defined by `intent_click`. To enable inline replies, the broadcasting app must provide a PendingIntent in `intent_reply` and a string identifier for the input result in `remote_input_key`. The API supports up to three additional buttons. These are configured by passing title strings to `action_1_title`, `action_2_title`, and `action_3_title`, with their corresponding PendingIntents in `action_1_intent`, `action_2_intent`, and `action_3_intent`.
+**Parameters**
 
-To dismiss a specific notification programmatically, send a broadcast to `fr.julespvx.dynamicisland.NOTIFICATION_REMOVE` containing the original `key` string.
+| Extra Key | Type | Description |
+| :--- | :--- | :--- |
+| `key` | String | **Required.** Unique identifier for the notification. Used to update or remove it later. |
+| `title` | String | The primary header text. |
+| `message` | String | The body text of the notification. |
+| `package_name` | String | Optional source package name. |
+| `icon` | Bitmap | Optional Bitmap for the icon. |
+| `intent_click` | PendingIntent | Fired when the user taps the main island area. |
+| `intent_reply` | PendingIntent | Fired when the user submits a text reply. |
+| `remote_input_key` | String | The bundle key used to attach the text reply string to the `intent_reply` intent. |
+| `action_1_title` | String | Label for the first custom button. |
+| `action_1_intent` | PendingIntent | Intent for the first custom button. |
+| `action_2_title` | String | Label for the second custom button. |
+| `action_2_intent` | PendingIntent | Intent for the second custom button. |
 
-**Music Player API**
+**Removal**
+To dismiss a notification, broadcast to `fr.julespvx.dynamicisland.NOTIFICATION_REMOVE` with the extra `key` matching the original post.
 
-Media applications can push playback state to the overlay using the action `fr.julespvx.dynamicisland.MUSIC_UPDATE`. This action overrides the internal system media session detection. The intent should contain `title` and `artist` strings for metadata, and a `is_playing` boolean to indicate state. Album artwork is passed as a Bitmap in the `album_art` extra. The progress bar is controlled by `duration` and `progress` Long values representing milliseconds.
+### Code Example
 
-Control buttons on the island execute actions via PendingIntents provided in the extras `intent_play_pause`, `intent_next`, and `intent_previous`. To remove the music overlay and return control to the internal media session detector, broadcast to `fr.julespvx.dynamicisland.MUSIC_CLEAR`.
+```kotlin
+val context: Context = getContext() // Your activity or service context
 
-**Timer API**
+// 1. Create a PendingIntent for when the user taps the notification
+val tapIntent = Intent(context, MyActivity::class.java)
+val pendingTap = PendingIntent.getActivity(
+    context, 0, tapIntent, PendingIntent.FLAG_IMMUTABLE
+)
 
-External timer applications synchronize with the island by broadcasting to `fr.julespvx.dynamicisland.TIMER_UPDATE`. The state of the timer is defined by the `is_running` boolean. For a running timer, the app must provide the `base_time` extra as a Long representing the Unix timestamp in milliseconds when the timer will end. For a paused timer, the app must provide `remaining_ms` as a Long representing the time left on the clock.
+// 2. Build the Broadcast Intent
+val intent = Intent("fr.julespvx.dynamicisland.NOTIFICATION_POST").apply {
+    putExtra("key", "msg_101")
+    putExtra("title", "New Message")
+    putExtra("message", "Hey, are we still on for lunch?")
+    putExtra("package_name", context.packageName)
+    putExtra("intent_click", pendingTap)
+    
+    // Optional: Add a custom action button
+    putExtra("action_1_title", "Archive")
+    putExtra("action_1_intent", pendingTap) // Reusing intent for demo
+}
 
-The overlay supports interactive buttons that trigger PendingIntents supplied by the external app. These include `intent_pause`, `intent_resume`, `intent_stop`, and `intent_add_1m`. Sending `fr.julespvx.dynamicisland.TIMER_CLEAR` will immediately dismiss the timer overlay.
+// 3. Send
+context.sendBroadcast(intent)
+```
 
-**Voice Recorder API**
+---
 
-Recording apps interface with the island using the action `fr.julespvx.dynamicisland.RECORDER_UPDATE`. The logic differentiates between recording and paused states using the `is_paused` boolean. When recording, the `base_time` extra must be provided as a Long representing the Unix start time of the recording. When paused, the `duration` extra must be provided as a Long representing the total recorded milliseconds.
+## Music Player API
 
-The interface exposes controls to manage the recording session. The external app must provide PendingIntents for `intent_pause`, `intent_resume`, and `intent_stop` to enable these buttons. The overlay can be dismissed by broadcasting to `fr.julespvx.dynamicisland.RECORDER_CLEAR`.
+The Music Player API allows media apps to override system media session detection and push accurate playback state directly to the island.
+
+**Broadcast Action**
+`fr.julespvx.dynamicisland.MUSIC_UPDATE`
+
+**Parameters**
+
+| Extra Key | Type | Description |
+| :--- | :--- | :--- |
+| `title` | String | Track title. |
+| `artist` | String | Artist name. |
+| `album_art` | Bitmap | Cover art image. |
+| `is_playing` | Boolean | `true` if media is currently playing. |
+| `duration` | Long | Total track duration in milliseconds. |
+| `progress` | Long | Current playback position in milliseconds. |
+| `intent_play_pause` | PendingIntent | Action to toggle playback. |
+| `intent_next` | PendingIntent | Action to skip to the next track. |
+| `intent_previous` | PendingIntent | Action to return to the previous track. |
+
+**Clear**
+Broadcast to `fr.julespvx.dynamicisland.MUSIC_CLEAR` to remove the custom state and revert to system media detection.
+
+### Code Example
+
+```kotlin
+val intent = Intent("fr.julespvx.dynamicisland.MUSIC_UPDATE").apply {
+    putExtra("title", "Blinding Lights")
+    putExtra("artist", "The Weeknd")
+    putExtra("is_playing", true)
+    putExtra("duration", 200000L) // 3:20 total
+    putExtra("progress", 45000L)  // 0:45 current position
+    
+    // Pass PendingIntents that your Service/Activity will handle
+    putExtra("intent_play_pause", pendingPlayPauseIntent)
+    putExtra("intent_next", pendingNextIntent)
+    putExtra("intent_previous", pendingPrevIntent)
+    
+    // Optional: Pass a Bitmap for album art
+    // putExtra("album_art", myBitmap)
+}
+
+context.sendBroadcast(intent)
+```
+
+---
+
+## Timer API
+
+The Timer API synchronizes external countdowns. It supports both running and paused states with appropriate visualizations.
+
+**Broadcast Action**
+`fr.julespvx.dynamicisland.TIMER_UPDATE`
+
+**Parameters**
+
+| Extra Key | Type | Description |
+| :--- | :--- | :--- |
+| `is_running` | Boolean | `true` if the timer is actively counting down. |
+| `base_time` | Long | **If running:** The Unix timestamp (milliseconds) when the timer *ends*. |
+| `remaining_ms` | Long | **If paused:** The amount of time remaining in milliseconds. |
+| `label` | String | Optional label (e.g., "Work", "Cooking"). |
+| `intent_pause` | PendingIntent | Action to pause the timer. |
+| `intent_resume` | PendingIntent | Action to resume the timer. |
+| `intent_stop` | PendingIntent | Action to stop or reset the timer. |
+| `intent_add_1m` | PendingIntent | Action to add one minute to the timer. |
+
+**Clear**
+Broadcast to `fr.julespvx.dynamicisland.TIMER_CLEAR` to dismiss the timer immediately.
+
+### Code Example
+
+```kotlin
+// Example: Timer ending in 60 seconds from now
+val endTime = System.currentTimeMillis() + 60000L
+
+val intent = Intent("fr.julespvx.dynamicisland.TIMER_UPDATE").apply {
+    putExtra("is_running", true)
+    putExtra("base_time", endTime)
+    putExtra("label", "Pomodoro")
+    
+    // Control Intents
+    putExtra("intent_pause", pausePendingIntent)
+    putExtra("intent_stop", stopPendingIntent)
+    putExtra("intent_add_1m", addMinutePendingIntent)
+}
+
+context.sendBroadcast(intent)
+```
+
+---
+
+## Voice Recorder API
+
+The Voice Recorder API visualizes active recording sessions.
+
+**Broadcast Action**
+`fr.julespvx.dynamicisland.RECORDER_UPDATE`
+
+**Parameters**
+
+| Extra Key | Type | Description |
+| :--- | :--- | :--- |
+| `is_paused` | Boolean | `true` if the recording is currently paused. |
+| `base_time` | Long | **If recording:** The Unix timestamp (milliseconds) when the recording *started*. |
+| `duration` | Long | **If paused:** The total recorded duration in milliseconds. |
+| `intent_pause` | PendingIntent | Action to pause recording. |
+| `intent_resume` | PendingIntent | Action to resume recording. |
+| `intent_stop` | PendingIntent | Action to stop and save the recording. |
+
+**Clear**
+Broadcast to `fr.julespvx.dynamicisland.RECORDER_CLEAR` to dismiss the recorder overlay.
+
+### Code Example
+
+```kotlin
+// Example: Recording started 5 seconds ago
+// Note: This calculates the start time in Unix millis
+val startTime = System.currentTimeMillis() - 5000L 
+
+val intent = Intent("fr.julespvx.dynamicisland.RECORDER_UPDATE").apply {
+    putExtra("is_paused", false)
+    putExtra("base_time", startTime)
+    
+    // Control Intents
+    putExtra("intent_pause", pausePendingIntent)
+    putExtra("intent_stop", stopPendingIntent)
+}
+
+context.sendBroadcast(intent)
+```
